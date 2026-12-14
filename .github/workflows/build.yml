@@ -1,0 +1,32 @@
+name: Build UEFI creek
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ambil Mu-Silicium
+        run: git clone --recursive https://github.com/Project-Silicium/Mu-Silicium mu
+      - name: Pasang creekPkg
+        run: cp -r overlay/. mu/
+      - name: Setup
+        working-directory: mu
+        run: |
+          ./setup_env.sh -p apt || ./setup_env.sh
+          python3 -m venv .venv
+          . .venv/bin/activate
+          pip install -r pip-requirements.txt
+      - name: Build
+        working-directory: mu
+        run: |
+          . .venv/bin/activate
+          ./build_uefi.py -d creek
+      - name: Repack ke boot v4
+        run: |
+          img=$(find mu -iname '*creek*.img' | head -n1)
+          test -n "$img"
+          python3 repack_v4.py "$img" creek-uefi-v4.img
+      - uses: actions/upload-artifact@v4
+        with:
+          name: creek-uefi
+          path: creek-uefi-v4.img
