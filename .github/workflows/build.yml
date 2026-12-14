@@ -21,7 +21,7 @@ jobs:
         working-directory: mu
         run: |
           . .venv/bin/activate
-          ./build_uefi.py -d creek
+          ./build_uefi.py -d creek -r DEBUG
       - name: Repack ke boot v4
         run: |
           img=$(find mu -iname '*creek*.img' | head -n1)
