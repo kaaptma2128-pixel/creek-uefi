@@ -63,7 +63,6 @@
   INF Binaries/tapas/QcomPkg/Drivers/PlatformInfoDxe/PlatformInfoDxe.inf
   INF Binaries/tapas/QcomPkg/Drivers/ButtonsDxe/ButtonsDxe.inf
   INF Binaries/tapas/QcomPkg/Drivers/PmicDxe/PmicDxeLa.inf
-  INF Binaries/tapas/QcomPkg/Drivers/AdcDxe/AdcDxe.inf
   INF Binaries/tapas/QcomPkg/Drivers/TsensDxe/TsensDxe.inf
   INF Binaries/tapas/QcomPkg/Drivers/DDRInfoDxe/DDRInfoDxe.inf
 

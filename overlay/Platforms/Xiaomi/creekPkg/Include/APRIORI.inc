@@ -60,7 +60,6 @@ APRIORI DXE {
   INF MdeModulePkg/Universal/BdsDxe/BdsDxe.inf
 
   INF Binaries/tapas/QcomPkg/Drivers/I2CDxe/I2CDxe.inf
-  INF Binaries/tapas/QcomPkg/Drivers/AdcDxe/AdcDxe.inf
 
   INF Binaries/generic/QcomPkg/Drivers/XhciPciEmulationDxe/XhciPciEmulationDxe.inf
   INF Binaries/generic/QcomPkg/Drivers/XhciDxe/XhciDxe.inf
