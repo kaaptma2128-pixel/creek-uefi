@@ -81,3 +81,5 @@
   #
   # ACPI Tables
   #
+
+  creekPkg/Drivers/CreekOtgDxe/CreekOtgDxe.inf

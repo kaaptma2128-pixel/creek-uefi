@@ -72,6 +72,7 @@
   INF MdeModulePkg/Bus/Usb/UsbBusDxe/UsbBusDxe.inf
   INF MdeModulePkg/Bus/Usb/UsbKbDxe/UsbKbDxe.inf
   INF MdeModulePkg/Bus/Usb/UsbMassStorageDxe/UsbMassStorageDxe.inf
+  INF creekPkg/Drivers/CreekOtgDxe/CreekOtgDxe.inf
 
   INF Binaries/tapas/QcomPkg/Drivers/HashDxe/HashDxe.inf
   INF Binaries/tapas/QcomPkg/Drivers/CipherDxe/CipherDxe.inf
