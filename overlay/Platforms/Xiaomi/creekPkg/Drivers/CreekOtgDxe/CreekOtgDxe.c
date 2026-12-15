@@ -97,7 +97,8 @@
 #define REG_IINDPM           0x49    /* CHG bank: bit6 USB_SUSPEND (HiZ) */
 #define REG_BOOST_CTRL       0x54    /* CHG bank: bit7 EN, bit6 STOP_CLR, [3:0] VOUT (3900 + 100*n mV) */
 #define REG_BOOST_ILIM       0x55    /* CHG bank: [6:4] IOUT_LIM (n+1)*500 mA, [3:0] LS_IPEAK (500 + 500*n mA) */
-#define REG_BOOST_OP_STAT    0x57    /* CHG bank: bit4 = BOOST_GOOD */
+#define REG_BOOST_OP_STAT    0x57    /* CHG bank: FSM [4:2]; vendor tests (BOOST_GOOD << 2) = bit4 */
+#define BOOST_GOOD_BIT       0x10
 #define REG_BUBO_DRV_CFG     0x5E    /* CHG bank: [3:2] HS_DRV, [1:0] LS_DRV */
 
 STATIC UINT32 mTxDepth = 16;
@@ -382,9 +383,14 @@ STATIC EFI_STATUS NuBoostOn (VOID)
   }
 
   for (tries = 0; tries < 4; tries++) {
+    if (NuVbusPresent ()) {                                      /* cable replugged meanwhile: abort */
+      LOG ("VBUS appeared before BOOST_EN: aborting\n");
+      NuBoostOff ();
+      return EFI_ABORTED;
+    }
     NuKey (TRUE);
     if (mRev == NU_REV_A2) {
-      RegUpdate (NU_CHG, REG_BUBO_DRV_CFG, 0x0F, (3 << 2) | 1);  /* HS 100 %, LS 25 % */
+      RegUpdate (NU_CHG, REG_BUBO_DRV_CFG, 0x0F, (3 << 2) | 0);  /* HS 100 %, LS 25 % */
     }
     s = RegUpdate (NU_CHG, REG_BOOST_CTRL, 0x80, 0x80);          /* BOOST_EN */
     if (mRev == NU_REV_A2) {
@@ -398,7 +404,7 @@ STATIC EFI_STATUS NuBoostOn (VOID)
     MicroSecondDelay (30 * 1000);
     RegRead (NU_CHG, REG_BOOST_OP_STAT, &st);
     LOG ("boost try %u: opstat57=%02x\n", (UINT32)tries, st);
-    if (st & 0x10) {                                             /* BOOST_GOOD */
+    if (st & BOOST_GOOD_BIT) {                                   /* BOOST_GOOD, same test as vendor */
       RegWrite (NU_CHG, 0x58, 0x00);                             /* as the Xiaomi driver does */
       return EFI_SUCCESS;
     }
