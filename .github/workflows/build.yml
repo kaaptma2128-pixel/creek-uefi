@@ -10,7 +10,7 @@ jobs:
       - name: Pasang creekPkg
         run: cp -r overlay/. mu/
       - name: Ganti driver tapas dengan driver asli creek
-        run: python3 swap_binaries.py mu creek_bin
+        run: python3 swap_binaries.py mu creek_bin AdcDxe,ChargerExDxe,QcomChargerDxeLA,UsbPwrCtrlDxe,UsbConfigDxe,UsbfnDwc3Dxe,UsbMsdDxe,UsbDeviceDxe,QcomChargerCfg.cfg,BATTERY.PROVISION
       - name: Setup
         working-directory: mu
         run: |
