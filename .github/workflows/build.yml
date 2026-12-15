@@ -9,8 +9,6 @@ jobs:
         run: git clone --recursive https://github.com/Project-Silicium/Mu-Silicium mu
       - name: Pasang creekPkg
         run: cp -r overlay/. mu/
-      - name: Ganti driver tapas dengan driver asli creek
-        run: python3 swap_binaries.py mu creek_bin AdcDxe,ChargerExDxe,QcomChargerDxeLA,UsbPwrCtrlDxe,UsbConfigDxe,UsbfnDwc3Dxe,UsbMsdDxe,UsbDeviceDxe,QcomChargerCfg.cfg,BATTERY.PROVISION
       - name: Setup
         working-directory: mu
         run: |

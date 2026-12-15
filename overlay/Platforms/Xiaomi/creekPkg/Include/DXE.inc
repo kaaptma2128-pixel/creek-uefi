@@ -63,13 +63,8 @@
   INF Binaries/tapas/QcomPkg/Drivers/PlatformInfoDxe/PlatformInfoDxe.inf
   INF Binaries/tapas/QcomPkg/Drivers/ButtonsDxe/ButtonsDxe.inf
   INF Binaries/tapas/QcomPkg/Drivers/PmicDxe/PmicDxeLa.inf
-  INF Binaries/tapas/QcomPkg/Drivers/ChargerExDxe/ChargerExDxe.inf
-  INF Binaries/tapas/QcomPkg/Drivers/QcomChargerDxe/QcomChargerDxeLA.inf
-  INF Binaries/tapas/QcomPkg/Drivers/UsbPwrCtrlDxe/UsbPwrCtrlDxe.inf
-  INF Binaries/tapas/QcomPkg/Drivers/AdcDxe/AdcDxe.inf
   INF Binaries/tapas/QcomPkg/Drivers/TsensDxe/TsensDxe.inf
   INF Binaries/tapas/QcomPkg/Drivers/DDRInfoDxe/DDRInfoDxe.inf
-  INF Binaries/tapas/QcomPkg/Drivers/UsbfnDwc3Dxe/UsbfnDwc3Dxe.inf
 
   INF Binaries/generic/QcomPkg/Drivers/XhciPciEmulationDxe/XhciPciEmulationDxe.inf
   INF Binaries/generic/QcomPkg/Drivers/XhciDxe/XhciDxe.inf
@@ -78,9 +73,6 @@
   INF MdeModulePkg/Bus/Usb/UsbKbDxe/UsbKbDxe.inf
   INF MdeModulePkg/Bus/Usb/UsbMassStorageDxe/UsbMassStorageDxe.inf
 
-  INF Binaries/tapas/QcomPkg/Drivers/UsbMsdDxe/UsbMsdDxe.inf
-  INF Binaries/tapas/QcomPkg/Drivers/UsbDeviceDxe/UsbDeviceDxe.inf
-  INF Binaries/tapas/QcomPkg/Drivers/UsbConfigDxe/UsbConfigDxe.inf
   INF Binaries/tapas/QcomPkg/Drivers/HashDxe/HashDxe.inf
   INF Binaries/tapas/QcomPkg/Drivers/CipherDxe/CipherDxe.inf
   INF Binaries/tapas/QcomPkg/Drivers/MacDxe/MacDxe.inf
