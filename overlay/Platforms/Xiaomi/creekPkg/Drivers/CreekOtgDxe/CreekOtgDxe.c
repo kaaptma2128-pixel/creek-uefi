@@ -16,6 +16,7 @@
 #include <Library/DebugLib.h>
 #include <Library/IoLib.h>
 #include <Library/TimerLib.h>
+#include <Library/PrintLib.h>
 
 #define TAG "CreekOtg: "
 #define LOG(...)  DEBUG ((DEBUG_ERROR, TAG __VA_ARGS__))
@@ -302,6 +303,27 @@ STATIC EFI_STATUS GeniInit (VOID)
   return EFI_SUCCESS;
 }
 
+
+/* Plain "receive byte" probe (what i2cdetect does): an address that ACKs is listed. */
+STATIC VOID BusScan (VOID)
+{
+  UINT8      a, b;
+  UINT32     count = 0;
+  CHAR8      line[256];
+  UINTN      n = 0;
+
+  line[0] = 0;
+  for (a = 0x08; a <= 0x77; a++) {
+    if (!EFI_ERROR (I2cRead (a, &b, 1))) {
+      if (n < sizeof (line) - 8) {
+        n += AsciiSPrint (line + n, sizeof (line) - n, " %02x", a);
+      }
+      count++;
+    }
+  }
+  LOG ("bus scan: %u device(s) ACK:%a\n", count, line);
+}
+
 /* ---- NU6601 ------------------------------------------------------------------------------ */
 
 STATIC UINT8 mRev;
@@ -432,6 +454,10 @@ CreekOtgEntry (
     LOG ("GENI init failed: %r\n", s);
     return EFI_SUCCESS;
   }
+
+  LOG ("tlmm gpio4=%08x gpio5=%08x geni_status=%08x\n",
+       MmioRead32 (TLMM_PIN (4)), MmioRead32 (TLMM_PIN (5)), SE_R (SE_GENI_STATUS));
+  BusScan ();
 
   s = RegRead (NU_ADC, REG_DEV_ID, &id);
   RegRead (NU_ADC, REG_REV_ID, &rev);
