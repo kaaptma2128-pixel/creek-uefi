@@ -1,13 +1,14 @@
 /*
  * CreekOtgDxe - USB OTG VBUS (5 V boost) for Redmi 15 4G (creek, SM6225).
  *
- * Creek's charger / Type-C sub-PMIC is a Nuvolta NU6601 on QUP0 SE1 (0x04A84000, GPIO4/5),
- * the same I2C bus topaz uses for its bq2589x. Register map and the OTG sequence follow the
- * Xiaomi kernel driver (creek-v-oss: subpmic_nu6601.c / nu6601_reg.h / xm_subpmic.c).
+ * Creek's charger / Type-C sub-PMIC is a Southchip SC6601A on QUP0 SE1 (0x04A84000, GPIO4/5):
+ * I2C 0x61 = housekeeping + buck charger + boost, 0x62 = PD controller, 0x63 = UFCS.
+ * (Confirmed with the bus scan: 28 36 42 55 61 62 63 75 ACK.)
+ * Register map and the OTG sequence follow the Xiaomi kernel driver (creek-v-oss:
+ * subpmic_sc6601a/subpmic.h, subpmic_sc6601.c). Values from the creek DTB:
+ * boost-voltage 5000 mV, boost-max-current 1500 mA.
  *
- * NU6601 I2C banks (xm_subpmic.c): ADC/HK = 0x30, CHARGER = 0x31, DPDM = 0x32 (PD/TCPC = 0x33).
- *
- * This build is a PROBE: it reads the chip ID first and does nothing if it is not a NU6601.
+ * The chip ID is read first; if it is not an SC6601 the charger is left alone.
  * The I2C engine code is the polled GENI FIFO driver from topaz-woa's TopazOtgDxe.
  */
 #include <Uefi.h>
@@ -22,7 +23,7 @@
 #define LOG(...)  DEBUG ((DEBUG_ERROR, TAG __VA_ARGS__))
 
 /* Set to TRUE to leave the boost running (final USB host build); FALSE = probe, switch off again. */
-#define KEEP_BOOST_ON        TRUE
+#define KEEP_BOOST_ON        FALSE
 /* How long to wait for the PC / phone cable to be unplugged (VBUS present blocks OTG). */
 #define VBUS_WAIT_SECONDS    30
 
@@ -81,25 +82,21 @@
                                   (1u << 10) | (1u << 12) | (1u << 13))
 #define M_I2C_NACK               (1u << 10)
 
-/* NU6601 banks (I2C 7-bit addresses) */
-#define NU_ADC               0x30
-#define NU_CHG               0x31
-#define NU_DPDM              0x32
-#define NU_TCPC              0x33
+/* SC6601A (I2C 7-bit addresses) */
+#define SC_MAIN              0x61
+#define SC_PD                0x62
+#define SC_UFCS              0x63
 
-/* NU6601 registers (nu6601_reg.h) */
-#define REG_DEV_ID           0x04    /* ADC bank, expect 0x61 */
-#define REG_REV_ID           0x05    /* ADC bank: 0 = A0, 1 = A1, 2 = A2 */
-#define NU_DEV_ID            0x61
-#define NU_REV_A2            0x02
-#define REG_I2C_RST          0x22    /* ADC bank: WD_TIMEOUT[3:0], 0 = watchdog off */
-#define REG_KEY              0xBA    /* ADC bank: unlock sequence */
-#define REG_VBUS_DET_STATUS  0x45    /* CHG bank: bit7 VBUS_GD */
-#define REG_IINDPM           0x49    /* CHG bank: bit6 USB_SUSPEND (HiZ) */
-#define REG_BOOST_CTRL       0x54    /* CHG bank: bit7 EN, bit6 STOP_CLR, [3:0] VOUT (3900 + 100*n mV) */
-#define REG_BOOST_ILIM       0x55    /* CHG bank: [6:4] IOUT_LIM (n+1)*500 mA, [3:0] LS_IPEAK (500 + 500*n mA) */
-#define REG_BOOST_OP_STAT    0x57    /* CHG bank: bit4 = BOOST_GOOD */
-#define REG_BUBO_DRV_CFG     0x5E    /* CHG bank: [3:2] HS_DRV, [1:0] LS_DRV */
+/* registers of the main bank (subpmic.h) */
+#define REG_DEVICE_ID        0x00    /* 0x66 SC6601, 0x61 SC6601 1.1, 0x62 SC6601A */
+#define REG_HK_CTRL          0x07    /* [2:0] WD_TIMER (0 = off), bit3 WD reset */
+#define REG_VBOOST_CTRL      0x39    /* [7:3] VBOOST = (mV - 3900) / 100, [2:0] IBOOST index */
+#define REG_PROTECTION_DIS   0x3A
+#define REG_CHG_CTRL         0x3C    /* bit7 HIZ, bit1 BOOST_EN, bit0 CHG_EN */
+#define REG_CHG_INT_STAT     0x41    /* bit0 VBUS_GOOD (state bit 0) */
+#define REG_CHG_INT_STAT_H   0x42    /* bit4 BOOST_GOOD (state bit 12) */
+
+#define VBOOST_5000MV_1500MA ((((5000 - 3900) / 100) << 3) | 3)    /* boost_curr[3] = 1500 mA */
 
 STATIC UINT32 mTxDepth = 16;
 STATIC UINT32 mLastIrq;
@@ -324,109 +321,80 @@ STATIC VOID BusScan (VOID)
   LOG ("bus scan: %u device(s) ACK:%a\n", count, line);
 }
 
-/* ---- NU6601 ------------------------------------------------------------------------------ */
+/* ---- SC6601A ----------------------------------------------------------------------------- */
 
-STATIC UINT8 mRev;
-
-STATIC VOID NuKey (BOOLEAN Unlock)
+STATIC VOID ScDump (CONST CHAR8 *Tag)
 {
-  if (Unlock) {
-    RegWrite (NU_ADC, REG_KEY, 0xFF);
-    RegWrite (NU_ADC, REG_KEY, 0x78);
-    RegWrite (NU_ADC, REG_KEY, 0x87);
-    RegWrite (NU_ADC, REG_KEY, 0xAA);
-    RegWrite (NU_ADC, REG_KEY, 0x55);
-  } else {
-    RegWrite (NU_ADC, REG_KEY, 0xFF);
-  }
+  UINT8 hk = 0, vb = 0, ctrl = 0, st0 = 0, st1 = 0, prot = 0;
+
+  RegRead (SC_MAIN, REG_HK_CTRL, &hk);
+  RegRead (SC_MAIN, REG_VBOOST_CTRL, &vb);
+  RegRead (SC_MAIN, REG_PROTECTION_DIS, &prot);
+  RegRead (SC_MAIN, REG_CHG_CTRL, &ctrl);
+  RegRead (SC_MAIN, REG_CHG_INT_STAT, &st0);
+  RegRead (SC_MAIN, REG_CHG_INT_STAT_H, &st1);
+  LOG ("%a: hk07=%02x boost39=%02x prot3a=%02x chgctrl3c=%02x stat41=%02x stat42=%02x\n",
+       Tag, hk, vb, prot, ctrl, st0, st1);
 }
 
-STATIC VOID NuDump (CONST CHAR8 *Tag)
-{
-  UINT8 a = 0, b = 0, c = 0, d = 0, e = 0, f = 0;
-
-  RegRead (NU_CHG, REG_VBUS_DET_STATUS, &a);
-  RegRead (NU_CHG, REG_IINDPM, &b);
-  RegRead (NU_CHG, REG_BOOST_CTRL, &c);
-  RegRead (NU_CHG, REG_BOOST_ILIM, &d);
-  RegRead (NU_CHG, REG_BOOST_OP_STAT, &e);
-  RegRead (NU_CHG, REG_BUBO_DRV_CFG, &f);
-  LOG ("%a: vbus45=%02x iindpm49=%02x boost54=%02x ilim55=%02x opstat57=%02x drv5e=%02x\n",
-       Tag, a, b, c, d, e, f);
-}
-
-STATIC BOOLEAN NuVbusPresent (VOID)
+STATIC BOOLEAN ScVbusPresent (VOID)
 {
   UINT8 v = 0;
 
-  if (EFI_ERROR (RegRead (NU_CHG, REG_VBUS_DET_STATUS, &v))) {
+  if (EFI_ERROR (RegRead (SC_MAIN, REG_CHG_INT_STAT, &v))) {
     return TRUE;                       /* unknown: treat as present, do not touch the boost */
   }
-  return (v & 0x80) != 0;
+  return (v & 0x01) != 0;
 }
 
-/* Same order as nu6601_set_otg (hiz) + nu6601_enable_boost in the Xiaomi driver. */
-STATIC EFI_STATUS NuBoostOff (VOID)
+STATIC BOOLEAN ScBoostGood (VOID)
 {
-  EFI_STATUS s;
+  UINT8 v = 0;
 
-  s = RegUpdate (NU_CHG, REG_BOOST_CTRL, 0x80, 0x00);
-  if (mRev == NU_REV_A2) {
-    NuKey (TRUE);
-    RegWrite (NU_ADC, 0xB4, 0x15);
-    RegWrite (NU_ADC, 0xB5, 0x00);
-    RegUpdate (NU_CHG, REG_BUBO_DRV_CFG, 0x0F, (0 << 2) | 3);   /* HS 25 %, LS 100 % */
-    NuKey (FALSE);
-  }
-  RegUpdate (NU_CHG, REG_IINDPM, 0x40, 0x00);                    /* leave HiZ */
-  RegUpdate (NU_CHG, REG_BOOST_CTRL, 0x40, 0x40);                /* clear stop status */
-  return s;
+  RegRead (SC_MAIN, REG_CHG_INT_STAT_H, &v);
+  return (v & 0x10) != 0;
 }
 
-STATIC EFI_STATUS NuBoostOn (VOID)
+/* Same order as subpmic_chg_set_otg() in the Xiaomi driver: stop charging, BOOST_EN, wait, check. */
+STATIC EFI_STATUS ScBoostOn (VOID)
 {
   EFI_STATUS s;
-  UINT8      st = 0;
   UINTN      tries;
 
-  /* watchdog off (otherwise the chip may reset its registers) */
-  RegUpdate (NU_ADC, REG_I2C_RST, 0x0F, 0x00);
-
-  /* boost parameters from the DTB (otg-vol 5200 mV, otg-current 1500 mA) and the Linux init */
-  RegUpdate (NU_CHG, REG_BOOST_CTRL, 0x0F, (5200 - 3900) / 100);
-  RegUpdate (NU_CHG, REG_BOOST_ILIM, 0x70, 2 << 4);              /* 1500 mA */
-  RegUpdate (NU_CHG, REG_BOOST_ILIM, 0x0F, (8000 - 500) / 500);  /* low-side peak 8 A */
-  RegUpdate (NU_CHG, REG_BOOST_CTRL, 0x40, 0x40);                /* clear stop status */
-
-  s = RegUpdate (NU_CHG, REG_IINDPM, 0x40, 0x40);                /* USB suspend = HiZ */
+  RegUpdate (SC_MAIN, REG_HK_CTRL, 0x07, 0x00);                 /* watchdog off */
+  s = RegWrite (SC_MAIN, REG_VBOOST_CTRL, VBOOST_5000MV_1500MA);
   if (EFI_ERROR (s)) {
     return s;
   }
-
+  s = RegUpdate (SC_MAIN, REG_CHG_CTRL, 0x01, 0x00);            /* CHG_EN = 0 */
+  if (EFI_ERROR (s)) {
+    return s;
+  }
   for (tries = 0; tries < 4; tries++) {
-    NuKey (TRUE);
-    if (mRev == NU_REV_A2) {
-      RegUpdate (NU_CHG, REG_BUBO_DRV_CFG, 0x0F, (3 << 2) | 1);  /* HS 100 %, LS 25 % */
-    }
-    s = RegUpdate (NU_CHG, REG_BOOST_CTRL, 0x80, 0x80);          /* BOOST_EN */
-    if (mRev == NU_REV_A2) {
-      RegWrite (NU_ADC, 0xB4, 0x15);
-      RegWrite (NU_ADC, 0xB5, 0x30);
-    }
-    NuKey (FALSE);
+    s = RegUpdate (SC_MAIN, REG_CHG_CTRL, 0x02, 0x02);          /* BOOST_EN = 1 */
     if (EFI_ERROR (s)) {
       break;
     }
     MicroSecondDelay (30 * 1000);
-    RegRead (NU_CHG, REG_BOOST_OP_STAT, &st);
-    LOG ("boost try %u: opstat57=%02x\n", (UINT32)tries, st);
-    if (st & 0x10) {                                             /* BOOST_GOOD */
-      RegWrite (NU_CHG, 0x58, 0x00);                             /* as the Xiaomi driver does */
+    if (ScBoostGood ()) {
       return EFI_SUCCESS;
     }
+    LOG ("boost try %u: not good yet\n", (UINT32)tries);
   }
-  NuBoostOff ();
+  RegUpdate (SC_MAIN, REG_CHG_CTRL, 0x02, 0x00);                /* back off */
+  RegUpdate (SC_MAIN, REG_CHG_CTRL, 0x01, 0x01);                /* CHG_EN = 1 */
   return EFI_ABORTED;
+}
+
+STATIC VOID ScBoostOff (VOID)
+{
+  UINTN i;
+
+  RegUpdate (SC_MAIN, REG_CHG_CTRL, 0x02, 0x00);                /* BOOST_EN = 0 */
+  for (i = 0; i < 10 && ScBoostGood (); i++) {
+    MicroSecondDelay (30 * 1000);
+  }
+  RegUpdate (SC_MAIN, REG_CHG_CTRL, 0x01, 0x01);                /* CHG_EN = 1 */
 }
 
 EFI_STATUS
@@ -437,11 +405,12 @@ CreekOtgEntry (
   )
 {
   EFI_STATUS s;
-  UINT8      id = 0, rev = 0, tmp = 0;
+  UINT8      id = 0;
   UINT32     ctl;
   UINTN      i;
+  UINT8      tmp = 0;
 
-  LOG ("start\n");
+  LOG ("start (SC6601A build)\n");
 
   /* qupv3_se1_i2c_active: GPIO4/5, function qup1, 2 mA, no bias (creek DTB) */
   ctl = (QUP1_FUNC << 2);
@@ -455,43 +424,36 @@ CreekOtgEntry (
     return EFI_SUCCESS;
   }
 
-  LOG ("tlmm gpio4=%08x gpio5=%08x geni_status=%08x\n",
-       MmioRead32 (TLMM_PIN (4)), MmioRead32 (TLMM_PIN (5)), SE_R (SE_GENI_STATUS));
-  BusScan ();
-
-  s = RegRead (NU_ADC, REG_DEV_ID, &id);
-  RegRead (NU_ADC, REG_REV_ID, &rev);
-  LOG ("ADC bank 0x30: dev_id=%02x rev=%02x (%r)\n", id, rev, s);
-  LOG ("probe: chg 0x31 %r, dpdm 0x32 %r, tcpc 0x33 %r\n",
-       RegRead (NU_CHG, 0x00, &tmp), RegRead (NU_DPDM, 0x00, &tmp), RegRead (NU_TCPC, 0x00, &tmp));
-  if (EFI_ERROR (s) || id != NU_DEV_ID) {
-    LOG ("not a NU6601 (expected id %02x): leaving the charger alone\n", NU_DEV_ID);
+  s = RegRead (SC_MAIN, REG_DEVICE_ID, &id);
+  LOG ("sc6601 0x61: dev_id=%02x (%r), pd 0x62 %r, ufcs 0x63 %r\n", id, s,
+       RegRead (SC_PD, 0x00, &tmp), RegRead (SC_UFCS, 0x00, &tmp));
+  if (EFI_ERROR (s) || (id != 0x66 && id != 0x61 && id != 0x62)) {
+    LOG ("not an SC6601 (expected id 66/61/62): leaving the charger alone\n");
     return EFI_SUCCESS;
   }
-  mRev = rev;
-  NuDump ("before");
+  ScDump ("before");
 
-  if (NuVbusPresent ()) {
+  if (ScVbusPresent ()) {
     LOG (">>> VBUS present: UNPLUG THE CABLE, PLUG THE OTG DEVICE (%u s) <<<\n", (UINT32)VBUS_WAIT_SECONDS);
-    for (i = 0; i < VBUS_WAIT_SECONDS * 10 && NuVbusPresent (); i++) {
+    for (i = 0; i < VBUS_WAIT_SECONDS * 10 && ScVbusPresent (); i++) {
       MicroSecondDelay (100 * 1000);
       if ((i % 50) == 49) {
         LOG ("still waiting: %u s left\n", (UINT32)(VBUS_WAIT_SECONDS - (i + 1) / 10));
       }
     }
-    if (NuVbusPresent ()) {
+    if (ScVbusPresent ()) {
       LOG ("VBUS still present: boost NOT enabled\n");
       return EFI_SUCCESS;
     }
   }
 
-  s = NuBoostOn ();
-  NuDump ("after");
+  s = ScBoostOn ();
+  ScDump ("after");
   LOG ("OTG boost: %r\n", s);
   if (!KEEP_BOOST_ON) {
     MicroSecondDelay (5 * 1000 * 1000);
-    NuBoostOff ();
-    NuDump ("off");
+    ScBoostOff ();
+    ScDump ("off");
   }
   return EFI_SUCCESS;
 }
