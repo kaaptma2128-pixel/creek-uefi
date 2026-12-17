@@ -424,6 +424,7 @@ CreekOtgEntry (
     return EFI_SUCCESS;
   }
 
+  BusScan ();
   s = RegRead (SC_MAIN, REG_DEVICE_ID, &id);
   LOG ("sc6601 0x61: dev_id=%02x (%r), pd 0x62 %r, ufcs 0x63 %r\n", id, s,
        RegRead (SC_PD, 0x00, &tmp), RegRead (SC_UFCS, 0x00, &tmp));
