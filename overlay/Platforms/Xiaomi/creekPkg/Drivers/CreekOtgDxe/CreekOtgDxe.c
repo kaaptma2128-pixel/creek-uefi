@@ -23,7 +23,7 @@
 #define LOG(...)  DEBUG ((DEBUG_ERROR, TAG __VA_ARGS__))
 
 /* Set to TRUE to leave the boost running (final USB host build); FALSE = probe, switch off again. */
-#define KEEP_BOOST_ON        FALSE
+#define KEEP_BOOST_ON        TRUE
 /* How long to wait for the PC / phone cable to be unplugged (VBUS present blocks OTG). */
 #define VBUS_WAIT_SECONDS    30
 
